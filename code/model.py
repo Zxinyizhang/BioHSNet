@@ -160,33 +160,6 @@ class HGNN_encoder(nn.Module):
         output = self.fc(output)  # 降维到 [batch_size, 100]
         return output
 
-class HGNN_encoder_ablation(nn.Module):
-    def __init__(self, drop_out):
-        super(HGNN_encoder_ablation, self).__init__()
-        self.hgnn = HGNN_conv(1, 1)  # 输入和输出维度均为 1
-        self.relu = nn.ReLU()
-        self.dropout = nn.Dropout(p=drop_out)
-        
-        self.fc = nn.Sequential(
-            nn.Linear(5355, 2048),   #正常是2048
-            nn.ReLU(),
-            nn.Dropout(p=drop_out),
-            nn.Linear(2048, 100)
-        )
-
-    def forward(self, inputs, G):
-        
-        inputs=inputs.unsqueeze(-1) # inputs 形状为 [batch_size, num_nodes, 1]
-        output = self.hgnn(inputs, G)  # [batch_size, num_nodes, 1]
-        
-        output = output.view(output.size(0), -1)  # 将 x reshape 为 [batch_size, 1, num_nodes]
-        
-        output = self.relu(output)
-        output = self.dropout(output)
-        output = self.fc(output)  # 降维到 [batch_size, 100]
-        return output
-
-
 #合并KPGT嵌入
 class HGNN_encoder2(nn.Module):
     def __init__(self, drop_out, kgpt_embedding_dim=2304, combined_embedding_dim=100):
@@ -357,83 +330,6 @@ class Mymodel(nn.Module):
 
             # 使用共享的 G 进行编码
             x1 = self.encoder2(x1, G, kgpt_embedding)
-            x2 = self.encoder(x2, G)
-            
-            # 将编码结果传入 predictor 进行推理
-            x = self.predictor(x1, x2, z)
-            y[start:end] = x.cpu()
-        
-        return y
-
-class Mymodel_ablation(nn.Module):
-    def __init__(self, device, drop_out):
-        super(Mymodel_ablation, self).__init__()
-        self.device = device
-        self.encoder = HGNN_encoder_ablation(drop_out)
-        self.predictor = predictor()
-
-    def forward(self, input1, input2, G, input_others):
-        output1 = self.encoder(input1, G)  # 输出形状为 [1, 100]
-        output2 = self.encoder(input2, G)
-        
-        output = self.predictor(output1, output2, input_others)
-        return output
-    
-    @torch.no_grad()
-    def inference1(self, inputs, G, chunk_size):
-        num = inputs.shape[0]  # 样本数量
-        out = torch.zeros(num, 100)  # 假设最终输出维度为 100
-        
-        # 逐小批次处理输入数据，避免构建大矩阵
-        for start in range(0, num, chunk_size):
-            end = min(start + chunk_size, num)
-            
-            # 获取当前小批次的数据
-            x = inputs[start:end].to(self.device)
-
-            # 使用共享的 G 进行推理
-            x = self.encoder(x, G)
-            
-            # 存入输出张量
-            out[start:end] = x.cpu()
-        
-        return out
-
-
-    @torch.no_grad()
-    def inference2(self, inputs, chunk_size):
-        num = inputs[2].shape[0]
-        out = torch.zeros(num, 2)  # 假设最终输出为二分类（维度为 2）
-        
-        # 逐小批次处理
-        for start in range(0, num, chunk_size):
-            end = min(start + chunk_size, num)
-            x1 = inputs[0][start:end].to(self.device)
-            x2 = inputs[1][start:end].to(self.device)
-            z = inputs[2][start:end].to(self.device)
-            
-            # 直接在 predictor 中进行推理
-            x = self.predictor(x1, x2, z)
-            out[start:end] = x.cpu()
-        
-        return out
-
-    @torch.no_grad()
-    def inference(self, inputs, G, chunk_size):
-        pair_num = inputs[2].shape[0]  # 样本对的数量
-        y = torch.zeros(pair_num, 2)  # 假设输出为二分类结果（维度为 2）
-
-        # 逐小批次处理，避免构建过大矩阵
-        for start in range(0, pair_num, chunk_size):
-            end = min(start + chunk_size, pair_num)
-            
-            # 获取当前小批次的数据
-            x1 = inputs[0][start:end].to(self.device)
-            x2 = inputs[1][start:end].to(self.device)
-            z = inputs[2][start:end].to(self.device)
-
-            # 使用共享的 G 进行编码
-            x1 = self.encoder(x1, G)
             x2 = self.encoder(x2, G)
             
             # 将编码结果传入 predictor 进行推理
